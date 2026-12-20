@@ -74,12 +74,21 @@ jobs:
         if: steps.published.outputs.done != 'true'
         run: ./scripts/install-qt-windows.ps1 -Version ${{ steps.latest.outputs.QT_VERSION }} -Prefix C:\Qt -Addons qtpositioning, qtwebchannel
 
-      # Node.js, Python and 7-Zip are on the runner already; gperf, bison and
-      # flex are what Chromium's build asks for besides.
+      # One Python, named to CMake in Configure: the runner has several, and
+      # CMake picked one html5lib was not installed into.
+      - name: Set up Python
+        if: steps.published.outputs.done != 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # Node.js and 7-Zip are on the runner already; gperf, bison and flex are
+      # what Chromium's build asks for besides.
       - name: Install the build tools
         if: steps.published.outputs.done != 'true'
         run: |
-          python -m pip install --disable-pip-version-check html5lib
+          & "$env:pythonLocation\python.exe" -m pip install --disable-pip-version-check html5lib
+          if ($LASTEXITCODE -ne 0) { throw "pip failed with $LASTEXITCODE" }
           choco install --no-progress -y gperf winflexbison3 ninja
           if ($LASTEXITCODE -ne 0) { throw "choco failed with $LASTEXITCODE" }
           Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free
@@ -104,9 +113,10 @@ jobs:
           Remove-Item -LiteralPath $zip
           Move-Item -LiteralPath "C:\s\qtwebengine-everywhere-src-$env:QTWEBENGINE_VERSION" -Destination C:\s\qtwebengine
 
-      # Release, not the RelWithDebInfo Qt itself is built as: the debug
-      # information is gigabytes nobody here reads, and writing it is a large
-      # part of a build that has six hours at most.
+      # Release only. Qt's binaries are multi-config, RelWithDebInfo and
+      # Debug, and a module configured against them builds both unless told
+      # otherwise: twice the hours, and debug information nobody here reads,
+      # in a build that has six hours at most.
       - name: Configure
         if: steps.published.outputs.done != 'true'
         shell: cmd
@@ -118,7 +128,7 @@ jobs:
           mkdir C:\b && cd /d C:\b || exit /b 1
           call C:\Qt\%QT_VERSION%\msvc2022_64\bin\qt-configure-module.bat C:\s\qtwebengine ^
             -webengine-proprietary-codecs ^
-            -- -DCMAKE_BUILD_TYPE=Release -DFEATURE_qtpdf_build=OFF -DQT_BUILD_EXAMPLES=OFF -DQT_BUILD_TESTS=OFF || exit /b 1
+            -- -DCMAKE_CONFIGURATION_TYPES=Release -DCMAKE_DEFAULT_BUILD_TYPE=Release -DPython3_EXECUTABLE="%pythonLocation%\python.exe" -DFEATURE_qtpdf_build=OFF -DQT_BUILD_EXAMPLES=OFF -DQT_BUILD_TESTS=OFF || exit /b 1
           findstr /i /c:"codecs" C:\b\config.summary || echo The summary names no codecs line.
 
       - name: Build
@@ -127,8 +137,8 @@ jobs:
         run: |
           for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set VS=%%i
           call "%VS%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
-          cd /d C:\b && cmake --build . --parallel || exit /b 1
-          cmake --install . --prefix C:\qtwe || exit /b 1
+          cd /d C:\b && cmake --build . --config Release --parallel || exit /b 1
+          cmake --install . --config Release --prefix C:\qtwe || exit /b 1
 
       - name: Package
         if: steps.published.outputs.done != 'true'

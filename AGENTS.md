@@ -1528,8 +1528,11 @@ What stands in for what, and why each is that way:
   checksum published with it, an error when it is missing) and the smoke
   test requires `h264=true` from a page in the real binary. The source is
   checked against the SHA-256 Qt publishes beside it. The build is
-  `Release`, not Qt's `RelWithDebInfo`: debug information cost hours a
-  six-hour runner cannot spare. A Qt WebEngine that stops compiling with
+  `Release` alone (`CMAKE_CONFIGURATION_TYPES`): Qt's binaries are
+  multi-config, and a module configured against them builds RelWithDebInfo
+  and Debug both — hours a six-hour runner cannot spare. CMake is handed
+  the Python `html5lib` was installed into; left to itself it found
+  another one on the runner. A Qt WebEngine that stops compiling with
   the runners' MSVC has happened (6.8.3: C2352 on `MarkNoPush`,
   QTBUG-136953, two hours in); Qt fixes those in its next release, and a
   patch step for the one at hand is the stopgap. Qt has said a later Qt
