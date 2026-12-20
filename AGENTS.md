@@ -245,6 +245,7 @@ that named GStreamer concepts now mean Chromium ones.
 | `src/windows.rs` | Every Win32 call instaCache makes, declared by hand. |
 | `install.ps1`, `install.cmd`, `uninstall.ps1`, `get.ps1` | The Windows installer, its double-click wrapper, the uninstaller, the one-command installer and updater. |
 | `scripts/package-windows.ps1`, `scripts/smoke-windows.ps1` | Building the Windows archive, and starting it with no Qt on PATH. |
+| `.github/workflows/qtwebengine-windows.yml`, `scripts/use-qtwebengine-codecs.ps1` | Building Qt WebEngine with video codecs for Windows, and laying it over an installed Qt. |
 | `examples/snapshot.rs` | Renders a page to PNG, for verification. |
 | `examples/stress.rs` | Drives a page from inside, for reproducing crashes. |
 | `tests/scene/` | The QML scene under qmltestrunner, with a mock `shell`. |
@@ -1504,8 +1505,19 @@ What stands in for what, and why each is that way:
   "Sorry, we're having trouble playing this video". Linux distributions
   build it with them (measured on Ubuntu 24.04's 6.4: `avc1`, `mp4a`, `vp9`
   and `av01` all supported; Fedora's aside, see "Video does not play").
-  The only fix is a Qt WebEngine built from source with
-  `-DFEATURE_webengine_proprietary_codecs=ON`.
+  So `qtwebengine-windows.yml` builds Qt WebEngine from Qt's source with
+  `-webengine-proprietary-codecs` against the Qt the archive ships, and
+  publishes it as the prerelease `qtwebengine-<version>-codecs` — a
+  prerelease, so `releases/latest`, which the updater and `get.ps1` read,
+  never sees it. It runs when its file changes on `main` and does nothing
+  once the build is published; to rebuild, delete that asset. CI and
+  Release lay it over the Qt they install (`use-qtwebengine-codecs.ps1`,
+  checked against the checksum published with it), and the smoke test then
+  requires `h264=true` from a page in the real binary. Without a published
+  build they warn and ship Qt's own, which plays no video. The build takes
+  hours of a hosted runner's six; a Qt version change means a new build, and
+  the tag, the asset name and the source's SHA-256 change in the workflow,
+  in the script's defaults and nowhere else.
 - **Chromium flags**: none for `video_decoding: "gpu"`. Chromium decodes
   through D3D11 by itself, and `--ignore-gpu-blocklist` is not worth a
   crash on a bad Windows driver.

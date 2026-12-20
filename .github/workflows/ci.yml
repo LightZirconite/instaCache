@@ -93,6 +93,15 @@ jobs:
           python -m aqt install-qt windows desktop $env:QT_VERSION win64_msvc2022_64 `
             -m qtwebengine qtpositioning qtwebchannel -O C:\Qt
 
+      # Qt's own Qt WebEngine plays no H.264, which is all Instagram sends;
+      # the one built by qtwebengine-windows.yml does. See "Windows" in
+      # AGENTS.md.
+      - name: Use the Qt WebEngine that plays video
+        id: codecs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/use-qtwebengine-codecs.ps1 -QtDir "C:\Qt\$env:QT_VERSION\msvc2022_64"
+
       - name: Put Qt on PATH
         run: Add-Content -LiteralPath $env:GITHUB_PATH -Value "C:\Qt\$env:QT_VERSION\msvc2022_64\bin"
 
@@ -151,7 +160,7 @@ jobs:
         run: ./scripts/package-windows.ps1 -Version ${{ steps.version.outputs.version }}
 
       - name: Start the packaged build
-        run: ./scripts/smoke-windows.ps1 -Folder dist/${{ steps.package.outputs.name }} -Version ${{ steps.version.outputs.version }}
+        run: ./scripts/smoke-windows.ps1 -Folder dist/${{ steps.package.outputs.name }} -Version ${{ steps.version.outputs.version }} -RequireH264:$${{ steps.codecs.outputs.codecs == 'true' }}
 
       - name: Install and uninstall it
         shell: powershell

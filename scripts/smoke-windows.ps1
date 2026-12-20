@@ -6,13 +6,16 @@
 # missed fails here instead of on somebody's machine. It reads --version,
 # starts the window on a local page with a profile of its own, checks that
 # the engine wrote its cache and that a second launch is handed to the first,
-# then stops it. Nothing reaches Instagram.
+# then stops it. Nothing reaches Instagram. The page also reports whether the
+# engine plays H.264, which Instagram's video is; -RequireH264 fails the run
+# when it does not.
 
 param(
     [Parameter(Mandatory = $true)]
     [string]$Folder,
     [Parameter(Mandatory = $true)]
-    [string]$Version
+    [string]$Version,
+    [switch]$RequireH264
 )
 
 $ErrorActionPreference = 'Stop'
@@ -37,8 +40,30 @@ $env:PATH = $saved
 # A page of our own, served from here.
 $www = Join-Path $work 'www'
 New-Item -ItemType Directory -Force -Path $www | Out-Null
-Set-Content -LiteralPath (Join-Path $www 'index.html') -Encoding ascii -Value '<!doctype html><title>smoke</title><p>instaCache smoke test'
-$server = Start-Process -FilePath 'python' -ArgumentList '-m', 'http.server', '--bind', '127.0.0.1', '8793', '--directory', $www -PassThru -WindowStyle Hidden
+Set-Content -LiteralPath (Join-Path $www 'index.html') -Encoding ascii -Value @'
+<!doctype html><title>smoke</title><p>instaCache smoke test
+<script>
+fetch('/codecs?h264=' + (window.MediaSource ? MediaSource.isTypeSupported('video/mp4; codecs="avc1.64001F"') : false)
+    + '&aac=' + (window.MediaSource ? MediaSource.isTypeSupported('audio/mp4; codecs="mp4a.40.2"') : false));
+</script>
+'@
+# A file server that also writes down the page's answer about codecs.
+$answerFile = Join-Path $work 'codecs.txt'
+$serverScript = Join-Path $work 'server.py'
+Set-Content -LiteralPath $serverScript -Encoding ascii -Value @'
+import functools, http.server, sys
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.path.startswith("/codecs?"):
+            with open(sys.argv[2], "w") as f:
+                f.write(self.path.split("?", 1)[1])
+            self.send_response(204)
+            self.end_headers()
+            return
+        super().do_GET()
+http.server.ThreadingHTTPServer(("127.0.0.1", 8793), functools.partial(Handler, directory=sys.argv[1])).serve_forever()
+'@
+$server = Start-Process -FilePath 'python' -ArgumentList $serverScript, $www, $answerFile -PassThru -WindowStyle Hidden
 
 # Only the system's own directories from here: whatever else the runner put
 # on PATH, Qt included, must not be what makes this work.
@@ -86,6 +111,22 @@ try {
         throw 'the first instance quit when the second launch reached it'
     }
     Write-Host 'A second launch was handed to the running window.'
+
+    $answer = $null
+    $deadline = (Get-Date).AddSeconds(20)
+    while ((Get-Date) -lt $deadline -and -not $answer) {
+        if (Test-Path -LiteralPath $answerFile) {
+            $answer = (Get-Content -LiteralPath $answerFile -Raw -ErrorAction SilentlyContinue)
+        }
+        if (-not $answer) { Start-Sleep -Seconds 1 }
+    }
+    if (-not $answer) {
+        throw 'the page never reported which codecs the engine plays'
+    }
+    Write-Host "Codecs: $answer"
+    if ($RequireH264 -and $answer -notmatch 'h264=true') {
+        throw "this engine plays no H.264, so no Instagram video: $answer"
+    }
 } finally {
     if (-not $app.HasExited) {
         Stop-Process -Id $app.Id -Force

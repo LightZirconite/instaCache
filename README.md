@@ -43,7 +43,8 @@ the Start menu. Or download the `.zip` from the
 [releases](https://github.com/LightZirconite/instaCache/releases), unpack it
 and double-click `install.cmd`. To remove it: Settings › Apps, like any other
 application. Windows has no system Qt to share, so the Windows download
-carries its own (about 100 MB); the first start may show a SmartScreen
+carries its own (about 100 MB), with a Qt WebEngine built for it that plays
+Instagram's H.264 video; the first start may show a SmartScreen
 warning, because the build is not signed — *More info › Run anyway*.
 
 > **AUR:** an `instacache-bin` package is on its way but **not published
@@ -270,7 +271,9 @@ On Windows: Visual Studio's C++ build tools, and Qt 6.8 for MSVC 2022 with
 Qt WebEngine (the Qt installer, or `aqt install-qt windows desktop 6.8.3
 win64_msvc2022_64 -m qtwebengine qtpositioning qtwebchannel`). Set `QMAKE` to
 its `qmake.exe`, build, then `scripts\package-windows.ps1 -Version <version>`
-gathers the DLLs into an archive. Contributing? Start with
+gathers the DLLs into an archive. Qt's own Qt WebEngine plays no H.264, so
+Instagram's videos stay blank with it; `scripts\use-qtwebengine-codecs.ps1`
+lays the one this repository builds with the codecs over your Qt. Contributing? Start with
 [`AGENTS.md`](AGENTS.md).
 
 ## Licence
