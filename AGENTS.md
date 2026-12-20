@@ -1528,9 +1528,11 @@ What stands in for what, and why each is that way:
   checksum published with it, an error when it is missing) and the smoke
   test requires `h264=true` from a page in the real binary. The source is
   checked against the SHA-256 Qt publishes beside it. The build is
-  `Release` alone (`CMAKE_CONFIGURATION_TYPES`): Qt's binaries are
-  multi-config, and a module configured against them builds RelWithDebInfo
-  and Debug both — hours a six-hour runner cannot spare. CMake is handed
+  `Release` alone, configured with `qt-cmake -G Ninja`: Qt's binaries are
+  multi-config, and `qt-configure-module` keeps their generator and
+  overrides `CMAKE_CONFIGURATION_TYPES`, so Chromium would be built twice,
+  once as a debug build with full symbols — hours a six-hour runner cannot
+  spare. CMake is handed
   the Python `html5lib` was installed into; left to itself it found
   another one on the runner. A Qt WebEngine that stops compiling with
   the runners' MSVC has happened (6.8.3: C2352 on `MarkNoPush`,

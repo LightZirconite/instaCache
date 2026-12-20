@@ -113,10 +113,12 @@ jobs:
           Remove-Item -LiteralPath $zip
           Move-Item -LiteralPath "C:\s\qtwebengine-everywhere-src-$env:QTWEBENGINE_VERSION" -Destination C:\s\qtwebengine
 
-      # Release only. Qt's binaries are multi-config, RelWithDebInfo and
-      # Debug, and a module configured against them builds both unless told
-      # otherwise: twice the hours, and debug information nobody here reads,
-      # in a build that has six hours at most.
+      # Release only, and once. Qt's binaries are multi-config, RelWithDebInfo
+      # and Debug, and qt-configure-module keeps that generator and overrides
+      # any CMAKE_CONFIGURATION_TYPES given: Chromium would be built twice,
+      # once as a debug build with full symbols, in a build that has six
+      # hours at most. qt-cmake with the single-config Ninja generator builds
+      # one Release, with no debug information (symbol_level=0).
       - name: Configure
         if: steps.published.outputs.done != 'true'
         shell: cmd
@@ -125,10 +127,10 @@ jobs:
         run: |
           for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set VS=%%i
           call "%VS%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
-          mkdir C:\b && cd /d C:\b || exit /b 1
-          call C:\Qt\%QT_VERSION%\msvc2022_64\bin\qt-configure-module.bat C:\s\qtwebengine ^
-            -webengine-proprietary-codecs ^
-            -- -DCMAKE_CONFIGURATION_TYPES=Release -DCMAKE_DEFAULT_BUILD_TYPE=Release -DPython3_EXECUTABLE="%pythonLocation%\python.exe" -DFEATURE_qtpdf_build=OFF -DQT_BUILD_EXAMPLES=OFF -DQT_BUILD_TESTS=OFF || exit /b 1
+          call C:\Qt\%QT_VERSION%\msvc2022_64\bin\qt-cmake.bat -G Ninja -S C:\s\qtwebengine -B C:\b ^
+            -DCMAKE_BUILD_TYPE=Release -DFEATURE_webengine_proprietary_codecs=ON ^
+            -DPython3_EXECUTABLE="%pythonLocation%\python.exe" -DFEATURE_qtpdf_build=OFF ^
+            -DQT_BUILD_EXAMPLES=OFF -DQT_BUILD_TESTS=OFF || exit /b 1
           findstr /i /c:"codecs" C:\b\config.summary || echo The summary names no codecs line.
 
       - name: Build
@@ -137,8 +139,8 @@ jobs:
         run: |
           for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set VS=%%i
           call "%VS%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
-          cd /d C:\b && cmake --build . --config Release --parallel || exit /b 1
-          cmake --install . --config Release --prefix C:\qtwe || exit /b 1
+          cd /d C:\b && cmake --build . --parallel || exit /b 1
+          cmake --install . --prefix C:\qtwe || exit /b 1
 
       - name: Package
         if: steps.published.outputs.done != 'true'
