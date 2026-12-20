@@ -4,6 +4,25 @@ All notable changes to instaCache are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.14.1] - 2026-12-20
+
+### Fixed
+- **A touch screen works.** On a Surface or any touch screen, a finger
+  pressed nothing in the window — not Instagram's buttons, not the page —
+  and a tap could even go forward a page: the handler for the mouse's back
+  and forward buttons covered the whole window and took every touch. It now
+  listens to a mouse only, and a finger or a pen reaches the page and
+  instaCache's own buttons.
+- `install.ps1` runs under Windows' default execution policy.
+
+### Known issue
+- **Videos do not play in the Windows build yet** ("Sorry, we're having
+  trouble playing this video"). Qt's own Windows build, which the archive
+  carries, has no H.264, and every Instagram video is H.264. A Qt WebEngine
+  built with the codecs is being made for the Windows archive and will come
+  in the next update, which instaCache installs by itself. Linux is not
+  affected.
+
 ## [2.14.0] - 2026-11-10
 
 ### Added
