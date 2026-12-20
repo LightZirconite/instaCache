@@ -1384,10 +1384,14 @@ Window {
     // The mouse's back and forward buttons. Qt WebEngine already follows them
     // through a page's history, but not out of a page and back to Instagram,
     // so they are taken here. Only those two buttons: a click, a scroll or a
-    // hover still reaches the page underneath.
+    // hover still reaches the page underneath. And only a mouse: buttons mean
+    // nothing to a finger, so without `acceptedDevices` this handler, over the
+    // whole window, took every touch — a touch screen pressed nothing at all,
+    // and a tap went forward.
     Item {
         anchors.fill: parent
         TapHandler {
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             acceptedButtons: Qt.BackButton | Qt.ForwardButton
             gesturePolicy: TapHandler.WithinBounds
             onTapped: function (eventPoint, button) {

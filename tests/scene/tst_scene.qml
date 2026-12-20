@@ -158,6 +158,46 @@ Item {
             compare(win.current, null, "and reaches nothing underneath");
         }
 
+        // A finger is not a mouse: a Surface's screen pressed nothing but the
+        // mouse's back and forward buttons, whose handler covered the window.
+        function test_01e2_a_touch_reaches_the_page_and_the_pills() {
+            var main = win.activeView();
+            main.runJavaScript("window.__touch = ''; document.addEventListener('pointerdown', function (e) { window.__touch += e.pointerType + ' '; }, true); document.addEventListener('click', function () { window.__touch += 'click '; }, true);");
+            wait(300);
+            var before = win.current;
+            var finger = touchEvent(win.contentItem);
+            finger.press(0, win.contentItem, 600, 500).commit();
+            wait(50);
+            finger.release(0, win.contentItem, 600, 500).commit();
+            var got = null;
+            waitFor(function () {
+                main.runJavaScript("window.__touch", function (t) { got = t; });
+                return got !== null && got.indexOf("click") >= 0;
+            }, 3000, "a tap reaches the page as a touch and a click");
+            verify(got.indexOf("touch") >= 0, "as a touch: " + got);
+            compare(win.current, before, "and is not taken for the mouse's forward button");
+
+            var tips = null;
+            function find(item) {
+                if (item.objectName === "tips") return item;
+                for (var i = 0; i < item.children.length; i++) {
+                    var f = find(item.children[i]);
+                    if (f) return f;
+                }
+                return null;
+            }
+            tips = find(win.contentItem);
+            var button = findByLabel(win.contentItem, "?");
+            waitFor(function () { return button.visible; }, 3000, "the ? button is shown");
+            var at = button.mapToItem(win.contentItem, button.width / 2, button.height / 2);
+            finger.press(0, win.contentItem, at.x, at.y).commit();
+            wait(50);
+            finger.release(0, win.contentItem, at.x, at.y).commit();
+            waitFor(function () { return tips.shown; }, 2000, "a tap on the ? button shows the tips");
+            keyClick(Qt.Key_Escape);
+            waitFor(function () { return !tips.visible; }, 2000, "Escape closes them");
+        }
+
         function test_01f_the_title_bar_sits_above_the_page() {
             function find(item, name) {
                 if (item.objectName === name) return item;

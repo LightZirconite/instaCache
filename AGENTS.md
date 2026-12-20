@@ -774,6 +774,13 @@ An overlay that fades in is invisible for its first frame if `visible` is
 test clicking straight after opening the tips opened a link instead. One
 that must catch clicks is visible from the moment it is shown.
 
+**A finger is not a mouse.** A handler that covers the window for a mouse
+button names its devices (`acceptedDevices`): `acceptedButtons` means
+nothing to a touch point, so the handler for the mouse's back and forward
+buttons, over the whole window, took every touch — on a Surface the screen
+pressed nothing and a tap went forward. `test_01e2` taps the page and a pill
+with `touchEvent`; anything new that the user presses gets a tap there too.
+
 A new `shell` property or method has to be added to `MockShell.qml` too. A
 missing one does not stop the scene loading; it throws only when called. The
 mock's `wake` fires whenever a test changes `pollResult` or `update`, which is
@@ -1490,6 +1497,15 @@ What stands in for what, and why each is that way:
   be an `.ico`; a PNG is wrapped in a one-image `.ico` (`ico_from_png`).
 - **Data** is split: settings in `%APPDATA%` (which may roam), session and
   cache in `%LOCALAPPDATA%` (which must not).
+- **Video needs codecs Qt does not ship.** Qt's own binaries, which
+  `aqtinstall` fetches, are built without `webengine_proprietary_codecs`
+  (Qt WebEngine's "Audio and Video Codecs" documentation): no MP4, no
+  H.264, no AAC — and Instagram's video is all three, so every video shows
+  "Sorry, we're having trouble playing this video". Linux distributions
+  build it with them (measured on Ubuntu 24.04's 6.4: `avc1`, `mp4a`, `vp9`
+  and `av01` all supported; Fedora's aside, see "Video does not play").
+  The only fix is a Qt WebEngine built from source with
+  `-DFEATURE_webengine_proprietary_codecs=ON`.
 - **Chromium flags**: none for `video_decoding: "gpu"`. Chromium decodes
   through D3D11 by itself, and `--ignore-gpu-blocklist` is not worth a
   crash on a bad Windows driver.
