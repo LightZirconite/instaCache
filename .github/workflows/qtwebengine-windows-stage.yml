@@ -61,7 +61,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install Qt
-        run: ./scripts/install-qt-windows.ps1 -Version $env:QT_VERSION -Prefix C:\Qt -Addons qtpositioning, qtwebchannel
+        run: ./scripts/install-qt-windows.ps1 -Version $env:QT_VERSION -Prefix D:\Qt -Addons qtpositioning, qtwebchannel
 
       # One Python, named to CMake in Configure: the runner has several, and
       # CMake picked one html5lib was not installed into.
@@ -90,15 +90,15 @@ jobs:
           QTWEBENGINE_SHA256: ${{ inputs.qtwebengine_sha256 }}
         run: |
           $minor = ([version]$env:QTWEBENGINE_VERSION).ToString(2)
-          $zip = 'C:\qtwebengine-src.zip'
+          $zip = 'D:\qtwebengine-src.zip'
           Invoke-WebRequest -UseBasicParsing -OutFile $zip `
             -Uri "https://download.qt.io/official_releases/qtwebengine/$minor/$env:QTWEBENGINE_VERSION/src/qtwebengine-everywhere-src-$env:QTWEBENGINE_VERSION.zip"
           $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLower()
           if ($hash -ne $env:QTWEBENGINE_SHA256) { throw "source checksum mismatch: $hash" }
-          7z x -y -bd -oC:\s $zip | Out-Null
+          7z x -y -bd -oD:\s $zip | Out-Null
           if ($LASTEXITCODE -ne 0) { throw "7z failed with $LASTEXITCODE" }
           Remove-Item -LiteralPath $zip
-          Move-Item -LiteralPath "C:\s\qtwebengine-everywhere-src-$env:QTWEBENGINE_VERSION" -Destination C:\s\qtwebengine
+          Move-Item -LiteralPath "D:\s\qtwebengine-everywhere-src-$env:QTWEBENGINE_VERSION" -Destination D:\s\qtwebengine
 
       - name: Fetch the previous stage's build
         if: inputs.previous > 0
@@ -119,15 +119,16 @@ jobs:
       # any CMAKE_CONFIGURATION_TYPES given: Chromium would be built twice,
       # once as a debug build with full symbols. qt-cmake with the
       # single-config Ninja generator builds one Release, with no debug
-      # information (symbol_level=0). The build directory is on D:, which has
-      # the room for it and for its archive.
+      # information (symbol_level=0). Qt, the source and the build are all on
+      # D:, which has the room for the build and its archive; on one drive
+      # because GN computes relative paths between them and fails across two.
       - name: Configure
         if: inputs.stage == 1
         shell: cmd
         run: |
           for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set VS=%%i
           call "%VS%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
-          call C:\Qt\%QT_VERSION%\msvc2022_64\bin\qt-cmake.bat -G Ninja -S C:\s\qtwebengine -B D:\b ^
+          call D:\Qt\%QT_VERSION%\msvc2022_64\bin\qt-cmake.bat -G Ninja -S D:\s\qtwebengine -B D:\b ^
             -DCMAKE_BUILD_TYPE=Release -DFEATURE_webengine_proprietary_codecs=ON ^
             -DPython3_EXECUTABLE="%pythonLocation%\python.exe" -DFEATURE_qtpdf_build=OFF ^
             -DQT_BUILD_EXAMPLES=OFF -DQT_BUILD_TESTS=OFF || exit /b 1
@@ -145,7 +146,7 @@ jobs:
           Set-Content -LiteralPath $script -Encoding ascii -Value @(
             "@call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" || exit /b 1",
             'cmake --build D:\b --parallel || exit /b 1',
-            'cmake --install D:\b --prefix C:\qtwe || exit /b 1')
+            'cmake --install D:\b --prefix D:\qtwe || exit /b 1')
           $p = Start-Process -FilePath cmd.exe -ArgumentList '/c', $script -NoNewWindow -PassThru
           $null = $p.Handle
           if ($p.WaitForExit([int]$env:BUDGET_MINUTES * 60000)) {
@@ -183,8 +184,8 @@ jobs:
         env:
           ASSET: ${{ inputs.asset }}
         run: |
-          if (-not (Test-Path -LiteralPath 'C:\qtwe\bin\Qt6WebEngineCore.dll')) { throw 'Qt6WebEngineCore.dll was not installed' }
-          Push-Location C:\qtwe
+          if (-not (Test-Path -LiteralPath 'D:\qtwe\bin\Qt6WebEngineCore.dll')) { throw 'Qt6WebEngineCore.dll was not installed' }
+          Push-Location D:\qtwe
           7z a -tzip -bd "$env:RUNNER_TEMP\$env:ASSET" * | Out-Null
           if ($LASTEXITCODE -ne 0) { throw "7z failed with $LASTEXITCODE" }
           Pop-Location

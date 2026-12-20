@@ -1537,7 +1537,10 @@ What stands in for what, and why each is that way:
   the first try — so it is built in up to four stages
   (`qtwebengine-windows-stage.yml`), each building for 270 minutes and
   handing its build directory on as a 7-Zip archive, which keeps the
-  file times ninja compares. A command cut off by the stage's end is safe:
+  file times ninja compares. Qt, the source and the build share the
+  runner's `D:`, which has the room: GN's `gen.py` takes relative paths
+  between source and build, and fails with "path is on mount 'C:', start on
+  mount 'D:'" across two drives. A command cut off by the stage's end is safe:
   ninja logs a command only once it has finished, and runs again any whose
   output it has no record of. CMake is handed
   the Python `html5lib` was installed into; left to itself it found
