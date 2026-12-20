@@ -1,0 +1,213 @@
+name: Qt WebEngine for Windows, one stage
+
+# One six-hour runner's worth of the Qt WebEngine build that
+# qtwebengine-windows.yml makes. Chromium takes about twice what one job is
+# allowed, so the build runs in stages: each builds for a fixed time, and
+# either finishes, installs and publishes, or packs its build directory for
+# the next stage, which unpacks it and goes on where it stopped. A command
+# cut off by the time limit is not lost or half-kept: ninja records a
+# command in its log only once it has finished, and runs again any command
+# whose output it has no record of. 7-Zip keeps every file's time, which is
+# what ninja compares.
+
+on:
+  workflow_call:
+    inputs:
+      stage:
+        type: number
+        required: true
+      # Expressions have no arithmetic, so the caller names the stage before.
+      previous:
+        type: number
+        default: 0
+      last:
+        description: The last stage there is; one that does not finish fails.
+        type: boolean
+        default: false
+      qt_version:
+        type: string
+        required: true
+      qtwebengine_version:
+        type: string
+        required: true
+      qtwebengine_sha256:
+        type: string
+        required: true
+      tag:
+        type: string
+        required: true
+      asset:
+        type: string
+        required: true
+    outputs:
+      finished:
+        value: ${{ jobs.build.outputs.finished }}
+
+jobs:
+  build:
+    name: Build, stage ${{ inputs.stage }}
+    runs-on: windows-2022
+    timeout-minutes: 360
+    outputs:
+      finished: ${{ steps.build.outputs.finished }}
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      QT_VERSION: ${{ inputs.qt_version }}
+      QTWEBENGINE_VERSION: ${{ inputs.qtwebengine_version }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt
+        run: ./scripts/install-qt-windows.ps1 -Version $env:QT_VERSION -Prefix C:\Qt -Addons qtpositioning, qtwebchannel
+
+      # One Python, named to CMake in Configure: the runner has several, and
+      # CMake picked one html5lib was not installed into.
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # Node.js and 7-Zip are on the runner already; gperf, bison and flex are
+      # what Chromium's build asks for besides.
+      - name: Install the build tools
+        run: |
+          & "$env:pythonLocation\python.exe" -m pip install --disable-pip-version-check html5lib
+          if ($LASTEXITCODE -ne 0) { throw "pip failed with $LASTEXITCODE" }
+          choco install --no-progress -y gperf winflexbison3 ninja
+          if ($LASTEXITCODE -ne 0) { throw "choco failed with $LASTEXITCODE" }
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free
+
+      # Short paths: Chromium's object paths are long enough to pass
+      # Windows' 260 characters from anywhere deeper. The SHA-256 is the one
+      # Qt publishes beside the archive, read by latest-qt-windows.ps1. Every
+      # stage unpacks the same source at the same place, with the times the
+      # archive carries.
+      - name: Fetch and check the source
+        env:
+          QTWEBENGINE_SHA256: ${{ inputs.qtwebengine_sha256 }}
+        run: |
+          $minor = ([version]$env:QTWEBENGINE_VERSION).ToString(2)
+          $zip = 'C:\qtwebengine-src.zip'
+          Invoke-WebRequest -UseBasicParsing -OutFile $zip `
+            -Uri "https://download.qt.io/official_releases/qtwebengine/$minor/$env:QTWEBENGINE_VERSION/src/qtwebengine-everywhere-src-$env:QTWEBENGINE_VERSION.zip"
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLower()
+          if ($hash -ne $env:QTWEBENGINE_SHA256) { throw "source checksum mismatch: $hash" }
+          7z x -y -bd -oC:\s $zip | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "7z failed with $LASTEXITCODE" }
+          Remove-Item -LiteralPath $zip
+          Move-Item -LiteralPath "C:\s\qtwebengine-everywhere-src-$env:QTWEBENGINE_VERSION" -Destination C:\s\qtwebengine
+
+      - name: Fetch the previous stage's build
+        if: inputs.previous > 0
+        uses: actions/download-artifact@v4
+        with:
+          name: qtwebengine-build-${{ inputs.previous }}
+          path: D:\
+
+      - name: Unpack the previous stage's build
+        if: inputs.previous > 0
+        run: |
+          7z x -y -bd -oD:\b D:\build.7z | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "7z failed with $LASTEXITCODE" }
+          Remove-Item -LiteralPath D:\build.7z
+
+      # Release only, and once. Qt's binaries are multi-config, RelWithDebInfo
+      # and Debug, and qt-configure-module keeps that generator and overrides
+      # any CMAKE_CONFIGURATION_TYPES given: Chromium would be built twice,
+      # once as a debug build with full symbols. qt-cmake with the
+      # single-config Ninja generator builds one Release, with no debug
+      # information (symbol_level=0). The build directory is on D:, which has
+      # the room for it and for its archive.
+      - name: Configure
+        if: inputs.stage == 1
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set VS=%%i
+          call "%VS%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          call C:\Qt\%QT_VERSION%\msvc2022_64\bin\qt-cmake.bat -G Ninja -S C:\s\qtwebengine -B D:\b ^
+            -DCMAKE_BUILD_TYPE=Release -DFEATURE_webengine_proprietary_codecs=ON ^
+            -DPython3_EXECUTABLE="%pythonLocation%\python.exe" -DFEATURE_qtpdf_build=OFF ^
+            -DQT_BUILD_EXAMPLES=OFF -DQT_BUILD_TESTS=OFF || exit /b 1
+          findstr /i /c:"codecs" D:\b\config.summary || echo The summary names no codecs line.
+
+      # 270 minutes leave the rest of the six hours for setting up, unpacking
+      # and packing.
+      - name: Build
+        id: build
+        env:
+          BUDGET_MINUTES: '270'
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $script = Join-Path $env:RUNNER_TEMP 'build.cmd'
+          Set-Content -LiteralPath $script -Encoding ascii -Value @(
+            "@call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" || exit /b 1",
+            'cmake --build D:\b --parallel || exit /b 1',
+            'cmake --install D:\b --prefix C:\qtwe || exit /b 1')
+          $p = Start-Process -FilePath cmd.exe -ArgumentList '/c', $script -NoNewWindow -PassThru
+          $null = $p.Handle
+          if ($p.WaitForExit([int]$env:BUDGET_MINUTES * 60000)) {
+            if ($p.ExitCode -ne 0) { throw "the build failed with $($p.ExitCode)" }
+            Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value 'finished=true'
+          } else {
+            Write-Host "Out of time for this stage; the next one goes on from here."
+            taskkill /T /F /PID $p.Id | Out-Null
+            Start-Sleep -Seconds 10
+            Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value 'finished=false'
+          }
+
+      - name: Pack the build for the next stage
+        if: steps.build.outputs.finished == 'false' && !inputs.last
+        run: |
+          7z a -t7z -mx=1 -mmt=on -bd D:\build.7z D:\b\* | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "7z failed with $LASTEXITCODE" }
+          Get-Item D:\build.7z | Format-Table Name, Length
+
+      - name: Hand the build to the next stage
+        if: steps.build.outputs.finished == 'false' && !inputs.last
+        uses: actions/upload-artifact@v4
+        with:
+          name: qtwebengine-build-${{ inputs.stage }}
+          path: D:\build.7z
+          compression-level: 0
+          retention-days: 1
+
+      - name: Out of stages
+        if: steps.build.outputs.finished == 'false' && inputs.last
+        run: throw 'The build did not finish in the stages qtwebengine-windows.yml allows; add one.'
+
+      - name: Package
+        if: steps.build.outputs.finished == 'true'
+        env:
+          ASSET: ${{ inputs.asset }}
+        run: |
+          if (-not (Test-Path -LiteralPath 'C:\qtwe\bin\Qt6WebEngineCore.dll')) { throw 'Qt6WebEngineCore.dll was not installed' }
+          Push-Location C:\qtwe
+          7z a -tzip -bd "$env:RUNNER_TEMP\$env:ASSET" * | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "7z failed with $LASTEXITCODE" }
+          Pop-Location
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath "$env:RUNNER_TEMP\$env:ASSET").Hash.ToLower()
+          Set-Content -LiteralPath "$env:RUNNER_TEMP\$env:ASSET.sha256" -Encoding ascii -Value "$hash  $env:ASSET"
+          Get-Item "$env:RUNNER_TEMP\$env:ASSET" | Format-Table Name, Length
+
+      - name: Publish
+        if: steps.build.outputs.finished == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          ASSET: ${{ inputs.asset }}
+        run: |
+          $notes = "Qt WebEngine $env:QTWEBENGINE_VERSION for Qt $env:QT_VERSION, MSVC 2022 x64, built from Qt's source " +
+                   "with proprietary codecs (H.264, AAC), for the Windows archive of instaCache. " +
+                   "Not an instaCache release; built by .github/workflows/qtwebengine-windows.yml."
+          gh release view $env:TAG --repo $env:GITHUB_REPOSITORY 2>$null | Out-Null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $env:TAG --repo $env:GITHUB_REPOSITORY --prerelease --target $env:GITHUB_SHA `
+              --title "Qt WebEngine $env:QTWEBENGINE_VERSION for Qt $env:QT_VERSION with codecs (build input)" --notes $notes
+            if ($LASTEXITCODE -ne 0) { throw 'could not create the release' }
+          }
+          gh release upload $env:TAG --repo $env:GITHUB_REPOSITORY --clobber `
+            "$env:RUNNER_TEMP\$env:ASSET" "$env:RUNNER_TEMP\$env:ASSET.sha256"
+          if ($LASTEXITCODE -ne 0) { throw 'could not upload the build' }

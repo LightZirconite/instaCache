@@ -246,7 +246,7 @@ that named GStreamer concepts now mean Chromium ones.
 | `install.ps1`, `install.cmd`, `uninstall.ps1`, `get.ps1` | The Windows installer, its double-click wrapper, the uninstaller, the one-command installer and updater. |
 | `scripts/package-windows.ps1`, `scripts/smoke-windows.ps1` | Building the Windows archive, and starting it with no Qt on PATH. |
 | `packaging/windows/qt-versions.env`, `scripts/install-qt-windows.ps1` | The Qt the Windows archive ships, and installing it from Qt's repository. |
-| `.github/workflows/qtwebengine-windows.yml`, `scripts/latest-qt-windows.ps1`, `scripts/use-qtwebengine-codecs.ps1` | Building the newest Qt WebEngine with video codecs for Windows, weekly, and laying it over an installed Qt. |
+| `.github/workflows/qtwebengine-windows.yml`, `qtwebengine-windows-stage.yml`, `scripts/latest-qt-windows.ps1`, `scripts/use-qtwebengine-codecs.ps1` | Building the newest Qt WebEngine with video codecs for Windows, weekly, and laying it over an installed Qt. |
 | `examples/snapshot.rs` | Renders a page to PNG, for verification. |
 | `examples/stress.rs` | Drives a page from inside, for reproducing crashes. |
 | `tests/scene/` | The QML scene under qmltestrunner, with a mock `shell`. |
@@ -1532,7 +1532,14 @@ What stands in for what, and why each is that way:
   multi-config, and `qt-configure-module` keeps their generator and
   overrides `CMAKE_CONFIGURATION_TYPES`, so Chromium would be built twice,
   once as a debug build with full symbols — hours a six-hour runner cannot
-  spare. CMake is handed
+  spare. Even so Chromium takes about eight and a half hours on a hosted
+  runner — measured, 16 147 of 23 264 steps when the six-hour limit cut
+  the first try — so it is built in up to four stages
+  (`qtwebengine-windows-stage.yml`), each building for 270 minutes and
+  handing its build directory on as a 7-Zip archive, which keeps the
+  file times ninja compares. A command cut off by the stage's end is safe:
+  ninja logs a command only once it has finished, and runs again any whose
+  output it has no record of. CMake is handed
   the Python `html5lib` was installed into; left to itself it found
   another one on the runner. A Qt WebEngine that stops compiling with
   the runners' MSVC has happened (6.8.3: C2352 on `MarkNoPush`,
