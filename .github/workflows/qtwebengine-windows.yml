@@ -54,6 +54,9 @@ jobs:
           $done = [bool]($assets -and ($assets -contains $env:ASSET))
           Write-Host "Already published: $done"
           Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "done=$($done.ToString().ToLower())"
+          # gh exits non-zero when the release does not exist yet, which is an
+          # answer here, not a failure.
+          exit 0
 
       - name: Install Qt
         if: steps.published.outputs.done != 'true'
