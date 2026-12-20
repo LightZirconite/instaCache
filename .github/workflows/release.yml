@@ -211,9 +211,6 @@ jobs:
     needs: tag
     if: ${{ !failure() && !cancelled() }}
     runs-on: windows-2022
-    env:
-      QT_VERSION: 6.8.3
-      QMAKE: C:\Qt\6.8.3\msvc2022_64\bin\qmake.exe
     defaults:
       run:
         shell: pwsh
@@ -224,28 +221,37 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.ref }}
 
+      # The Qt the archive ships, and the Qt WebEngine built for it with
+      # video codecs by qtwebengine-windows.yml: one file says which.
+      - name: Read the Qt versions
+        run: |
+          Get-Content -LiteralPath packaging/windows/qt-versions.env |
+            Where-Object { $_ -match '^[A-Z_]+=' } |
+            Add-Content -LiteralPath $env:GITHUB_ENV
+          $qt = (Select-String -LiteralPath packaging/windows/qt-versions.env -Pattern '^QT_VERSION=(.+)$').Matches[0].Groups[1].Value
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "QMAKE=C:\Qt\$qt\msvc2022_64\bin\qmake.exe"
+
       - name: Cache Qt
         id: qt-cache
         uses: actions/cache@v4
         with:
           path: C:\Qt
-          key: qt-${{ env.QT_VERSION }}-win64_msvc2022_64-webengine
+          key: qt-${{ env.QT_VERSION }}-qtwebengine-${{ env.QTWEBENGINE_VERSION }}-codecs-msvc2022_64
 
+      # Qt's own online repository, without an account; aqtinstall does not
+      # read its layout from Qt 6.12 on.
       - name: Install Qt
         if: steps.qt-cache.outputs.cache-hit != 'true'
-        run: |
-          python -m pip install --disable-pip-version-check aqtinstall
-          python -m aqt install-qt windows desktop $env:QT_VERSION win64_msvc2022_64 `
-            -m qtwebengine qtpositioning qtwebchannel -O C:\Qt
+        run: ./scripts/install-qt-windows.ps1 -Version $env:QT_VERSION -Prefix C:\Qt -Addons qtpositioning, qtwebchannel
 
-      # Qt's own Qt WebEngine plays no H.264, which is all Instagram sends;
-      # the one built by qtwebengine-windows.yml does. See "Windows" in
+      # Qt publishes no Qt WebEngine for Windows any more, and its old ones
+      # played no H.264, which is all Instagram sends. See "Windows" in
       # AGENTS.md.
       - name: Use the Qt WebEngine that plays video
-        id: codecs
+        if: steps.qt-cache.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./scripts/use-qtwebengine-codecs.ps1 -QtDir "C:\Qt\$env:QT_VERSION\msvc2022_64"
+        run: ./scripts/use-qtwebengine-codecs.ps1 -QtDir "C:\Qt\$env:QT_VERSION\msvc2022_64" -QtVersion $env:QT_VERSION -WebEngineVersion $env:QTWEBENGINE_VERSION
 
       - name: Put Qt on PATH
         run: Add-Content -LiteralPath $env:GITHUB_PATH -Value "C:\Qt\$env:QT_VERSION\msvc2022_64\bin"
@@ -279,7 +285,7 @@ jobs:
         run: ./scripts/package-windows.ps1 -Version ${{ steps.version.outputs.version }}
 
       - name: Start the packaged build
-        run: ./scripts/smoke-windows.ps1 -Folder dist/${{ steps.package.outputs.name }} -Version ${{ steps.version.outputs.version }} -RequireH264:$${{ steps.codecs.outputs.codecs == 'true' }}
+        run: ./scripts/smoke-windows.ps1 -Folder dist/${{ steps.package.outputs.name }} -Version ${{ steps.version.outputs.version }}
 
       - name: Upload the archive
         uses: actions/upload-artifact@v4

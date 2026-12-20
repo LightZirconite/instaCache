@@ -149,7 +149,7 @@ arbitrary sites, and work goes into Instagram before it goes anywhere else.
   exception is Windows only; the Linux archive and the AUR package still
   carry nothing but the binary.
 - **Qt 6.4 is the baseline**, because it is what Debian 12 ships. The
-  Windows archive ships Qt 6.8, which changes nothing here: the same scene
+  Windows archive ships the newest Qt, which changes nothing here: the same scene
   and the same Rust run on both, so 6.4 still decides what may be used. Newer API is
   tempting and mostly off limits: `permissionRequested` and
   `persistentPermissionsPolicy` are 6.8, and using them would lock out the
@@ -245,7 +245,8 @@ that named GStreamer concepts now mean Chromium ones.
 | `src/windows.rs` | Every Win32 call instaCache makes, declared by hand. |
 | `install.ps1`, `install.cmd`, `uninstall.ps1`, `get.ps1` | The Windows installer, its double-click wrapper, the uninstaller, the one-command installer and updater. |
 | `scripts/package-windows.ps1`, `scripts/smoke-windows.ps1` | Building the Windows archive, and starting it with no Qt on PATH. |
-| `.github/workflows/qtwebengine-windows.yml`, `scripts/use-qtwebengine-codecs.ps1` | Building Qt WebEngine with video codecs for Windows, and laying it over an installed Qt. |
+| `packaging/windows/qt-versions.env`, `scripts/install-qt-windows.ps1` | The Qt the Windows archive ships, and installing it from Qt's repository. |
+| `.github/workflows/qtwebengine-windows.yml`, `scripts/latest-qt-windows.ps1`, `scripts/use-qtwebengine-codecs.ps1` | Building the newest Qt WebEngine with video codecs for Windows, weekly, and laying it over an installed Qt. |
 | `examples/snapshot.rs` | Renders a page to PNG, for verification. |
 | `examples/stress.rs` | Drives a page from inside, for reproducing crashes. |
 | `tests/scene/` | The QML scene under qmltestrunner, with a mock `shell`. |
@@ -327,8 +328,9 @@ PATH, installs and uninstalls it.
 
 A change to anything behind `#[cfg(windows)]` can be type-checked without a
 Windows machine: install `mingw-w64` and the `x86_64-pc-windows-gnu` target,
-fetch Qt's Windows headers with `aqt install-qt windows desktop 6.8.3
-win64_msvc2022_64 -m qtwebengine qtpositioning qtwebchannel`, and run
+fetch Qt's Windows headers with `scripts/install-qt-windows.ps1` (it runs
+under `pwsh` on Linux too) and Qt WebEngine's from its build's prerelease,
+and run
 `cargo clippy --target x86_64-pc-windows-gnu` with `QT_INCLUDE_PATH` and
 `QT_LIBRARY_PATH` pointing into it and `QMAKE` pointing at a script that
 answers `-query QMAKE_SPEC` with `win32-g++`. qmetaobject has no
@@ -1438,8 +1440,10 @@ version`, and the first process should exit on its own.
 
 ## Windows
 
-Ported in 2.14 at the owner's request. Built with MSVC against Qt 6.8.3
-from Qt's own repository (`aqtinstall` in CI); MinGW is not an option,
+Ported in 2.14 at the owner's request. Built with MSVC against the Qt
+named in `packaging/windows/qt-versions.env`, installed from Qt's own
+repository by `install-qt-windows.ps1` — aqtinstall does not read that
+repository's layout from Qt 6.12 on; MinGW is not an option,
 because Qt WebEngine exists for MSVC only. Everything Windows-only is behind
 `#[cfg(windows)]`, and its Win32 calls are in `windows.rs`, declared by hand
 like the libc calls in `main.rs` — no `windows` crate.
@@ -1498,32 +1502,38 @@ What stands in for what, and why each is that way:
   be an `.ico`; a PNG is wrapped in a one-image `.ico` (`ico_from_png`).
 - **Data** is split: settings in `%APPDATA%` (which may roam), session and
   cache in `%LOCALAPPDATA%` (which must not).
-- **Video needs codecs Qt does not ship.** Qt's own binaries, which
-  `aqtinstall` fetches, are built without `webengine_proprietary_codecs`
-  (Qt WebEngine's "Audio and Video Codecs" documentation): no MP4, no
-  H.264, no AAC — and Instagram's video is all three, so every video shows
-  "Sorry, we're having trouble playing this video". Linux distributions
-  build it with them (measured on Ubuntu 24.04's 6.4: `avc1`, `mp4a`, `vp9`
-  and `av01` all supported; Fedora's aside, see "Video does not play").
-  So `qtwebengine-windows.yml` builds Qt WebEngine from Qt's source with
-  `-webengine-proprietary-codecs` against the Qt the archive ships, and
-  publishes it as the prerelease `qtwebengine-<version>-codecs` — a
+- **Video needs a Qt WebEngine we build.** Qt's own Windows binaries were
+  built without `webengine_proprietary_codecs` (Qt WebEngine's "Audio and
+  Video Codecs" documentation): no MP4, no H.264, no AAC — and Instagram's
+  video is all three, so every video showed "Sorry, we're having trouble
+  playing this video"; the smoke test measured `h264=false` on them. From
+  Qt 6.12, Qt WebEngine is a product of its own, versioned after its
+  Chromium (6.140 is Chromium 140), and Qt publishes no Windows binaries
+  of it at all. Linux distributions build it with the codecs (measured on
+  Ubuntu 24.04's 6.4: `avc1`, `mp4a`, `vp9` and `av01`; Fedora's aside,
+  see "Video does not play").
+  So `qtwebengine-windows.yml` builds the newest released Qt WebEngine from
+  Qt's source with `-webengine-proprietary-codecs`, against the newest
+  released Qt (`latest-qt-windows.ps1`; previews never count), and
+  publishes it as the prerelease `qtwebengine-<engine>-qt<qt>-codecs` — a
   prerelease, so `releases/latest`, which the updater and `get.ps1` read,
-  never sees it. It runs when its file changes on `main` and does nothing
-  once the build is published; to rebuild, delete that asset. CI and
-  Release lay it over the Qt they install (`use-qtwebengine-codecs.ps1`,
-  checked against the checksum published with it), and the smoke test then
-  requires `h264=true` from a page in the real binary. Without a published
-  build they warn and ship Qt's own, which plays no video. The build takes
-  hours of a hosted runner's six; a Qt version change means a new build, and
-  the tag, the asset name and the source's SHA-256 change in the workflow,
-  in the script's defaults and nowhere else. The runners' MSVC (14.44)
-  refuses one line of V8 in 6.8.3's source (C2352 on `MarkNoPush`, two
-  hours in, QTBUG-136953), so the workflow applies Qt's own one-line fix
-  first; a newer Qt that already carries it makes that step fail loudly,
-  and the step goes. It builds `Release`: the installed Qt is
-  `RelWithDebInfo`, and the debug information cost build time it could
-  not spare.
+  never sees it. Only then does it rewrite `qt-versions.env` on `main` and
+  start CI, so the Windows jobs never point at a build that does not
+  exist. It runs weekly — the owner's rule: always the newest Qt, rebuilt
+  as it moves, because the engine is what holds the account and Chromium's
+  security fixes arrive through it (Qt WebEngine 6.8.0 to 6.11.3 carry
+  known Chromium vulnerabilities) — and does nothing when the newest pair
+  is already built and pointed at. CI and Release lay the build over the
+  Qt they install (`use-qtwebengine-codecs.ps1`, checked against the
+  checksum published with it, an error when it is missing) and the smoke
+  test requires `h264=true` from a page in the real binary. The source is
+  checked against the SHA-256 Qt publishes beside it. The build is
+  `Release`, not Qt's `RelWithDebInfo`: debug information cost hours a
+  six-hour runner cannot spare. A Qt WebEngine that stops compiling with
+  the runners' MSVC has happened (6.8.3: C2352 on `MarkNoPush`,
+  QTBUG-136953, two hours in); Qt fixes those in its next release, and a
+  patch step for the one at hand is the stopgap. Qt has said a later Qt
+  WebEngine will need Rust and newer compilers.
 - **Chromium flags**: none for `video_decoding: "gpu"`. Chromium decodes
   through D3D11 by itself, and `--ignore-gpu-blocklist` is not worth a
   crash on a bad Windows driver.

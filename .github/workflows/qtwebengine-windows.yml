@@ -1,38 +1,36 @@
 name: Qt WebEngine for Windows
 
-# Qt's own Windows binaries, which aqtinstall fetches, are built without the
-# proprietary codecs: no MP4, no H.264, no AAC. Instagram's video is all
-# three, so the Windows archive played no video at all. This builds Qt
-# WebEngine from Qt's own source with them, against the Qt the archive ships,
+# Qt publishes no Qt WebEngine binaries from 6.12 on, and the ones it did
+# publish were built without the proprietary codecs: no MP4, no H.264, no
+# AAC, which is all Instagram's video is. This builds the newest released Qt
+# WebEngine from Qt's own source with them, against the newest released Qt,
 # and publishes it as a prerelease of this repository — a prerelease, so
-# `releases/latest`, which the updater and get.ps1 read, never sees it. The
-# Windows jobs of CI and Release lay it over the Qt they install. See
-# "Windows" in AGENTS.md.
+# `releases/latest`, which the updater and get.ps1 read, never sees it. Then
+# it points packaging/windows/qt-versions.env at the pair, which is what the
+# Windows jobs of CI and Release install. See "Windows" in AGENTS.md.
 #
-# It runs when this file changes on main, or by hand, and does nothing when
-# the build for this Qt version is already published.
+# Weekly, so a new Qt or a Chromium security release reaches the Windows
+# archive without anyone asking; by hand; and when this file or the Qt
+# installer changes. A pair already built and pointed at does nothing.
 
 on:
+  schedule:
+    - cron: '17 3 * * 1'
   workflow_dispatch:
   push:
     branches: [main]
     paths:
       - '.github/workflows/qtwebengine-windows.yml'
+      - 'scripts/install-qt-windows.ps1'
+      - 'scripts/latest-qt-windows.ps1'
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: qtwebengine-windows
   cancel-in-progress: false
-
-env:
-  QT_VERSION: 6.8.3
-  # The source archive's SHA-256, as Qt publishes it beside the archive
-  # (qtwebengine-everywhere-src-6.8.3.zip.mirrorlist on download.qt.io).
-  SOURCE_SHA256: cf34050569db8b18979ed9869ca9bf1302e878b96378b078a540e3a3b75b83ba
-  TAG: qtwebengine-6.8.3-codecs
-  ASSET: qtwebengine-6.8.3-codecs-win64_msvc2022_64.zip
 
 jobs:
   build:
@@ -45,76 +43,80 @@ jobs:
         shell: pwsh
 
     steps:
+      - uses: actions/checkout@v4
+
+      - name: Find the newest Qt and Qt WebEngine
+        id: latest
+        run: ./scripts/latest-qt-windows.ps1
+
       - name: Look for a published build
         id: published
         env:
           GH_TOKEN: ${{ github.token }}
+          QT_VERSION: ${{ steps.latest.outputs.QT_VERSION }}
+          QTWEBENGINE_VERSION: ${{ steps.latest.outputs.QTWEBENGINE_VERSION }}
         run: |
-          $assets = gh release view $env:TAG --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[].name' 2>$null
-          $done = [bool]($assets -and ($assets -contains $env:ASSET))
-          Write-Host "Already published: $done"
-          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "done=$($done.ToString().ToLower())"
+          $tag = "qtwebengine-$env:QTWEBENGINE_VERSION-qt$env:QT_VERSION-codecs"
+          $asset = "$tag-msvc2022_64.zip"
+          $assets = gh release view $tag --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[].name' 2>$null
+          $done = [bool]($assets -and ($assets -contains $asset))
+          $current = Get-Content -LiteralPath packaging/windows/qt-versions.env
+          $pointed = ($current -contains "QT_VERSION=$env:QT_VERSION") -and ($current -contains "QTWEBENGINE_VERSION=$env:QTWEBENGINE_VERSION")
+          Write-Host "Qt $env:QT_VERSION, Qt WebEngine $env:QTWEBENGINE_VERSION. Built: $done. Pointed at: $pointed."
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value @(
+            "tag=$tag", "asset=$asset",
+            "done=$($done.ToString().ToLower())", "pointed=$($pointed.ToString().ToLower())")
           # gh exits non-zero when the release does not exist yet, which is an
           # answer here, not a failure.
           exit 0
 
       - name: Install Qt
         if: steps.published.outputs.done != 'true'
-        run: |
-          python -m pip install --disable-pip-version-check aqtinstall html5lib
-          python -m aqt install-qt windows desktop $env:QT_VERSION win64_msvc2022_64 `
-            -m qtpositioning qtwebchannel -O C:\Qt
+        run: ./scripts/install-qt-windows.ps1 -Version ${{ steps.latest.outputs.QT_VERSION }} -Prefix C:\Qt -Addons qtpositioning, qtwebchannel
 
       # Node.js, Python and 7-Zip are on the runner already; gperf, bison and
       # flex are what Chromium's build asks for besides.
       - name: Install the build tools
         if: steps.published.outputs.done != 'true'
         run: |
+          python -m pip install --disable-pip-version-check html5lib
           choco install --no-progress -y gperf winflexbison3 ninja
           if ($LASTEXITCODE -ne 0) { throw "choco failed with $LASTEXITCODE" }
           Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free
 
       # Short paths: Chromium's object paths are long enough to pass
-      # Windows' 260 characters from anywhere deeper.
+      # Windows' 260 characters from anywhere deeper. The SHA-256 is the one
+      # Qt publishes beside the archive, read by latest-qt-windows.ps1.
       - name: Fetch and check the source
         if: steps.published.outputs.done != 'true'
+        env:
+          QTWEBENGINE_VERSION: ${{ steps.latest.outputs.QTWEBENGINE_VERSION }}
+          QTWEBENGINE_SHA256: ${{ steps.latest.outputs.QTWEBENGINE_SHA256 }}
         run: |
+          $minor = ([version]$env:QTWEBENGINE_VERSION).ToString(2)
           $zip = 'C:\qtwebengine-src.zip'
           Invoke-WebRequest -UseBasicParsing -OutFile $zip `
-            -Uri "https://download.qt.io/archive/qt/6.8/$env:QT_VERSION/submodules/qtwebengine-everywhere-src-$env:QT_VERSION.zip"
+            -Uri "https://download.qt.io/official_releases/qtwebengine/$minor/$env:QTWEBENGINE_VERSION/src/qtwebengine-everywhere-src-$env:QTWEBENGINE_VERSION.zip"
           $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLower()
-          if ($hash -ne $env:SOURCE_SHA256) { throw "source checksum mismatch: $hash" }
+          if ($hash -ne $env:QTWEBENGINE_SHA256) { throw "source checksum mismatch: $hash" }
           7z x -y -bd -oC:\s $zip | Out-Null
           if ($LASTEXITCODE -ne 0) { throw "7z failed with $LASTEXITCODE" }
           Remove-Item -LiteralPath $zip
+          Move-Item -LiteralPath "C:\s\qtwebengine-everywhere-src-$env:QTWEBENGINE_VERSION" -Destination C:\s\qtwebengine
 
-      # The MSVC on the runners (14.44) refuses a qualified call in V8 that
-      # older ones let through: error C2352 on MarkNoPush, two hours in.
-      # QTBUG-136953; this is Qt's own fix (qtwebengine-chromium change
-      # 646656), which 6.8.3's source predates. The call is made exactly
-      # once, so anything else in the file means the source changed.
-      - name: Patch the source for the current MSVC
-        if: steps.published.outputs.done != 'true'
-        run: |
-          $file = "C:\s\qtwebengine-everywhere-src-$env:QT_VERSION\src\3rdparty\chromium\v8\src\heap\cppgc\marking-state.h"
-          $text = [IO.File]::ReadAllText($file)
-          $old = 'MutatorMarkingState::BasicMarkingState::MarkNoPush(header)'
-          $count = ([regex]::Matches($text, [regex]::Escape($old))).Count
-          if ($count -ne 1) { throw "expected the call once in marking-state.h, found it $count times" }
-          [IO.File]::WriteAllText($file, $text.Replace($old, 'BasicMarkingState::MarkNoPush(header)'))
-          Write-Host 'marking-state.h patched.'
-
-      # Release, not the RelWithDebInfo the installed Qt was built as: the
-      # debug information is gigabytes nobody here reads, and writing it is a
-      # large part of a build that has six hours at most.
+      # Release, not the RelWithDebInfo Qt itself is built as: the debug
+      # information is gigabytes nobody here reads, and writing it is a large
+      # part of a build that has six hours at most.
       - name: Configure
         if: steps.published.outputs.done != 'true'
         shell: cmd
+        env:
+          QT_VERSION: ${{ steps.latest.outputs.QT_VERSION }}
         run: |
           for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set VS=%%i
           call "%VS%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
           mkdir C:\b && cd /d C:\b || exit /b 1
-          call C:\Qt\%QT_VERSION%\msvc2022_64\bin\qt-configure-module.bat C:\s\qtwebengine-everywhere-src-%QT_VERSION% ^
+          call C:\Qt\%QT_VERSION%\msvc2022_64\bin\qt-configure-module.bat C:\s\qtwebengine ^
             -webengine-proprietary-codecs ^
             -- -DCMAKE_BUILD_TYPE=Release -DFEATURE_qtpdf_build=OFF -DQT_BUILD_EXAMPLES=OFF -DQT_BUILD_TESTS=OFF || exit /b 1
           findstr /i /c:"codecs" C:\b\config.summary || echo The summary names no codecs line.
@@ -130,6 +132,8 @@ jobs:
 
       - name: Package
         if: steps.published.outputs.done != 'true'
+        env:
+          ASSET: ${{ steps.published.outputs.asset }}
         run: |
           if (-not (Test-Path -LiteralPath 'C:\qtwe\bin\Qt6WebEngineCore.dll')) { throw 'Qt6WebEngineCore.dll was not installed' }
           Push-Location C:\qtwe
@@ -144,15 +148,45 @@ jobs:
         if: steps.published.outputs.done != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.published.outputs.tag }}
+          ASSET: ${{ steps.published.outputs.asset }}
+          QT_VERSION: ${{ steps.latest.outputs.QT_VERSION }}
+          QTWEBENGINE_VERSION: ${{ steps.latest.outputs.QTWEBENGINE_VERSION }}
         run: |
-          $notes = "Qt WebEngine $env:QT_VERSION for MSVC 2022, built from Qt's source with proprietary codecs (H.264, AAC), " +
-                   "for the Windows archive of instaCache. Not an instaCache release; built by .github/workflows/qtwebengine-windows.yml."
+          $notes = "Qt WebEngine $env:QTWEBENGINE_VERSION for Qt $env:QT_VERSION, MSVC 2022 x64, built from Qt's source " +
+                   "with proprietary codecs (H.264, AAC), for the Windows archive of instaCache. " +
+                   "Not an instaCache release; built by .github/workflows/qtwebengine-windows.yml."
           gh release view $env:TAG --repo $env:GITHUB_REPOSITORY 2>$null | Out-Null
           if ($LASTEXITCODE -ne 0) {
             gh release create $env:TAG --repo $env:GITHUB_REPOSITORY --prerelease --target $env:GITHUB_SHA `
-              --title "Qt WebEngine $env:QT_VERSION with codecs (build input)" --notes $notes
+              --title "Qt WebEngine $env:QTWEBENGINE_VERSION for Qt $env:QT_VERSION with codecs (build input)" --notes $notes
             if ($LASTEXITCODE -ne 0) { throw 'could not create the release' }
           }
           gh release upload $env:TAG --repo $env:GITHUB_REPOSITORY --clobber `
             "$env:RUNNER_TEMP\$env:ASSET" "$env:RUNNER_TEMP\$env:ASSET.sha256"
           if ($LASTEXITCODE -ne 0) { throw 'could not upload the build' }
+
+      # Only once the build exists, so CI and Release never point at a pair
+      # they cannot download. On top of main as it is now, which may have
+      # moved during the build; CI is then started on it, because a push
+      # made with this workflow's token starts no workflow by itself.
+      - name: Point the Windows build at it
+        if: steps.published.outputs.pointed != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QT_VERSION: ${{ steps.latest.outputs.QT_VERSION }}
+          QTWEBENGINE_VERSION: ${{ steps.latest.outputs.QTWEBENGINE_VERSION }}
+        run: |
+          git fetch --depth 1 origin main
+          git checkout -B main FETCH_HEAD
+          $file = 'packaging/windows/qt-versions.env'
+          $text = (Get-Content -LiteralPath $file -Raw) `
+            -replace '(?m)^QT_VERSION=.*$', "QT_VERSION=$env:QT_VERSION" `
+            -replace '(?m)^QTWEBENGINE_VERSION=.*$', "QTWEBENGINE_VERSION=$env:QTWEBENGINE_VERSION"
+          [IO.File]::WriteAllText((Resolve-Path $file), $text)
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' `
+            commit -m "build: Windows ships Qt $env:QT_VERSION and Qt WebEngine $env:QTWEBENGINE_VERSION" -- $file
+          if ($LASTEXITCODE -ne 0) { throw 'nothing to commit' }
+          git push origin main
+          if ($LASTEXITCODE -ne 0) { throw 'could not push to main' }
+          gh api -X POST "repos/$env:GITHUB_REPOSITORY/actions/workflows/ci.yml/dispatches" -f ref=main

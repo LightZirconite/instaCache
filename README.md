@@ -267,13 +267,14 @@ cargo build --release
 Needs Rust 1.82+ and the Qt 6 development packages (`qt6-base`,
 `qt6-declarative`, `qt6-webengine`).
 
-On Windows: Visual Studio's C++ build tools, and Qt 6.8 for MSVC 2022 with
-Qt WebEngine (the Qt installer, or `aqt install-qt windows desktop 6.8.3
-win64_msvc2022_64 -m qtwebengine qtpositioning qtwebchannel`). Set `QMAKE` to
-its `qmake.exe`, build, then `scripts\package-windows.ps1 -Version <version>`
-gathers the DLLs into an archive. Qt's own Qt WebEngine plays no H.264, so
-Instagram's videos stay blank with it; `scripts\use-qtwebengine-codecs.ps1`
-lays the one this repository builds with the codecs over your Qt. Contributing? Start with
+On Windows: Visual Studio's C++ build tools and the Qt named in
+`packaging\windows\qt-versions.env`, for MSVC 2022:
+`scripts\install-qt-windows.ps1` installs it, and
+`scripts\use-qtwebengine-codecs.ps1` adds the Qt WebEngine this repository
+builds with the video codecs — Qt publishes none for Windows, and its old
+ones played none of Instagram's videos. Set `QMAKE` to its `qmake.exe`,
+build, then `scripts\package-windows.ps1 -Version <version>` gathers the
+DLLs into an archive. Contributing? Start with
 [`AGENTS.md`](AGENTS.md).
 
 ## Licence

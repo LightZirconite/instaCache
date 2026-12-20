@@ -7,15 +7,14 @@
 # starts the window on a local page with a profile of its own, checks that
 # the engine wrote its cache and that a second launch is handed to the first,
 # then stops it. Nothing reaches Instagram. The page also reports whether the
-# engine plays H.264, which Instagram's video is; -RequireH264 fails the run
-# when it does not.
+# engine plays H.264, which Instagram's video is, and the run fails when it
+# does not.
 
 param(
     [Parameter(Mandatory = $true)]
     [string]$Folder,
     [Parameter(Mandatory = $true)]
-    [string]$Version,
-    [switch]$RequireH264
+    [string]$Version
 )
 
 $ErrorActionPreference = 'Stop'
@@ -124,7 +123,7 @@ try {
         throw 'the page never reported which codecs the engine plays'
     }
     Write-Host "Codecs: $answer"
-    if ($RequireH264 -and $answer -notmatch 'h264=true') {
+    if ($answer -notmatch 'h264=true') {
         throw "this engine plays no H.264, so no Instagram video: $answer"
     }
 } finally {
