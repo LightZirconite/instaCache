@@ -88,6 +88,25 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "7z failed with $LASTEXITCODE" }
           Remove-Item -LiteralPath $zip
 
+      # The MSVC on the runners (14.44) refuses a qualified call in V8 that
+      # older ones let through: error C2352 on MarkNoPush, two hours in.
+      # QTBUG-136953; this is Qt's own fix (qtwebengine-chromium change
+      # 646656), which 6.8.3's source predates. The call is made exactly
+      # once, so anything else in the file means the source changed.
+      - name: Patch the source for the current MSVC
+        if: steps.published.outputs.done != 'true'
+        run: |
+          $file = "C:\s\qtwebengine-everywhere-src-$env:QT_VERSION\src\3rdparty\chromium\v8\src\heap\cppgc\marking-state.h"
+          $text = [IO.File]::ReadAllText($file)
+          $old = 'MutatorMarkingState::BasicMarkingState::MarkNoPush(header)'
+          $count = ([regex]::Matches($text, [regex]::Escape($old))).Count
+          if ($count -ne 1) { throw "expected the call once in marking-state.h, found it $count times" }
+          [IO.File]::WriteAllText($file, $text.Replace($old, 'BasicMarkingState::MarkNoPush(header)'))
+          Write-Host 'marking-state.h patched.'
+
+      # Release, not the RelWithDebInfo the installed Qt was built as: the
+      # debug information is gigabytes nobody here reads, and writing it is a
+      # large part of a build that has six hours at most.
       - name: Configure
         if: steps.published.outputs.done != 'true'
         shell: cmd
@@ -97,7 +116,7 @@ jobs:
           mkdir C:\b && cd /d C:\b || exit /b 1
           call C:\Qt\%QT_VERSION%\msvc2022_64\bin\qt-configure-module.bat C:\s\qtwebengine-everywhere-src-%QT_VERSION% ^
             -webengine-proprietary-codecs ^
-            -- -DFEATURE_qtpdf_build=OFF -DQT_BUILD_EXAMPLES=OFF -DQT_BUILD_TESTS=OFF || exit /b 1
+            -- -DCMAKE_BUILD_TYPE=Release -DFEATURE_qtpdf_build=OFF -DQT_BUILD_EXAMPLES=OFF -DQT_BUILD_TESTS=OFF || exit /b 1
           findstr /i /c:"codecs" C:\b\config.summary || echo The summary names no codecs line.
 
       - name: Build

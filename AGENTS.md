@@ -1517,7 +1517,13 @@ What stands in for what, and why each is that way:
   build they warn and ship Qt's own, which plays no video. The build takes
   hours of a hosted runner's six; a Qt version change means a new build, and
   the tag, the asset name and the source's SHA-256 change in the workflow,
-  in the script's defaults and nowhere else.
+  in the script's defaults and nowhere else. The runners' MSVC (14.44)
+  refuses one line of V8 in 6.8.3's source (C2352 on `MarkNoPush`, two
+  hours in, QTBUG-136953), so the workflow applies Qt's own one-line fix
+  first; a newer Qt that already carries it makes that step fail loudly,
+  and the step goes. It builds `Release`: the installed Qt is
+  `RelWithDebInfo`, and the debug information cost build time it could
+  not spare.
 - **Chromium flags**: none for `video_decoding: "gpu"`. Chromium decodes
   through D3D11 by itself, and `--ignore-gpu-blocklist` is not worth a
   crash on a bad Windows driver.
