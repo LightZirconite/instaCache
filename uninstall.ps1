@@ -36,11 +36,11 @@ $local = Join-Path $env:LOCALAPPDATA 'instacache'
 
 Step 'Closing instaCache'
 Get-Process -Name 'instacache' -ErrorAction SilentlyContinue |
-    Where-Object { $_.Path -and $_.Path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) } |
-    Stop-Process -Force
+    Where-Object { $p = $_.Path; $p -and $p.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) } |
+    Stop-Process -Force -ErrorAction SilentlyContinue
 Get-Process -Name 'QtWebEngineProcess' -ErrorAction SilentlyContinue |
-    Where-Object { $_.Path -and $_.Path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) } |
-    Stop-Process -Force
+    Where-Object { $p = $_.Path; $p -and $p.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) } |
+    Stop-Process -Force -ErrorAction SilentlyContinue
 Ok 'done'
 
 Step 'Removing the Start menu shortcuts'

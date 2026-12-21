@@ -131,7 +131,7 @@ try {
         Stop-Process -Id $app.Id -Force
     }
     Get-Process -Name 'QtWebEngineProcess' -ErrorAction SilentlyContinue |
-        Where-Object { $_.Path -and $_.Path.StartsWith($folder, [StringComparison]::OrdinalIgnoreCase) } |
+        Where-Object { $p = $_.Path; $p -and $p.StartsWith($folder, [StringComparison]::OrdinalIgnoreCase) } |
         Stop-Process -Force -ErrorAction SilentlyContinue
     Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
     Write-Host '--- instaCache log ---'
