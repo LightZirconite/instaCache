@@ -4,6 +4,24 @@ All notable changes to instaCache are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.14.2] - 2026-12-21
+
+### Fixed
+- **Videos play in the Windows build.** Every Instagram video showed "Sorry,
+  we're having trouble playing this video": Qt's own Windows build of its
+  web engine carries no H.264, and Instagram's video is all H.264. The
+  Windows archive now carries a Qt WebEngine built from Qt's source with
+  the H.264 and AAC codecs. Linux was never affected: distributions build
+  the engine with them.
+
+### Changed
+- **The Windows build runs the newest engine**: Qt 6.12.1 and Qt
+  WebEngine 6.140.1, on Chromium 140, in place of Qt 6.8, whose engine
+  carries known Chromium security flaws. The engine is rebuilt every week
+  against the newest Qt release, so its security fixes reach Windows
+  without waiting for a hand-made update. On Linux the engine is the
+  distribution's, updated with the system, as before.
+
 ## [2.14.1] - 2026-12-20
 
 ### Fixed
