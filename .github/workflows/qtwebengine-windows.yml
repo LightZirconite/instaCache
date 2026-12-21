@@ -139,11 +139,13 @@ jobs:
   point:
     name: Point the Windows build at it
     needs: [plan, stage1, stage2, stage3, stage4]
+    # Also when the file already named the pair, as when it was written by
+    # hand ahead of the build: CI then still has to run against the build.
     if: >-
-      always() && needs.plan.result == 'success' && needs.plan.outputs.pointed != 'true' &&
-      (needs.plan.outputs.done == 'true' || needs.stage1.outputs.finished == 'true' ||
-       needs.stage2.outputs.finished == 'true' || needs.stage3.outputs.finished == 'true' ||
-       needs.stage4.outputs.finished == 'true')
+      always() && needs.plan.result == 'success' &&
+      ((needs.plan.outputs.done == 'true' && needs.plan.outputs.pointed != 'true') ||
+       needs.stage1.outputs.finished == 'true' || needs.stage2.outputs.finished == 'true' ||
+       needs.stage3.outputs.finished == 'true' || needs.stage4.outputs.finished == 'true')
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -164,9 +166,12 @@ jobs:
             -replace '(?m)^QT_VERSION=.*$', "QT_VERSION=$env:QT_VERSION" `
             -replace '(?m)^QTWEBENGINE_VERSION=.*$', "QTWEBENGINE_VERSION=$env:QTWEBENGINE_VERSION"
           [IO.File]::WriteAllText((Resolve-Path $file), $text)
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' `
-            commit -m "build: Windows ships Qt $env:QT_VERSION and Qt WebEngine $env:QTWEBENGINE_VERSION" -- $file
-          if ($LASTEXITCODE -ne 0) { throw 'nothing to commit' }
-          git push origin main
-          if ($LASTEXITCODE -ne 0) { throw 'could not push to main' }
+          git diff --quiet -- $file
+          if ($LASTEXITCODE -ne 0) {
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' `
+              commit -m "build: Windows ships Qt $env:QT_VERSION and Qt WebEngine $env:QTWEBENGINE_VERSION" -- $file
+            if ($LASTEXITCODE -ne 0) { throw 'could not commit' }
+            git push origin main
+            if ($LASTEXITCODE -ne 0) { throw 'could not push to main' }
+          }
           gh api -X POST "repos/$env:GITHUB_REPOSITORY/actions/workflows/ci.yml/dispatches" -f ref=main
