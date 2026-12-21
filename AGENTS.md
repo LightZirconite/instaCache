@@ -1526,7 +1526,11 @@ What stands in for what, and why each is that way:
   is already built and pointed at. CI and Release lay the build over the
   Qt they install (`use-qtwebengine-codecs.ps1`, checked against the
   checksum published with it, an error when it is missing) and the smoke
-  test requires `h264=true` from a page in the real binary. The source is
+  test requires `h264=true` from a page in the real binary. The build is
+  Release only, and `qttypes` links Qt's debug libraries (`Qt6Cored.lib`)
+  whenever the profile has debug information, so a Windows debug build or
+  test needs `CARGO_PROFILE_DEV_DEBUG=0`, as CI sets: otherwise it stops at
+  `cannot open input file 'Qt6WebEngineQuickd.lib'`. The source is
   checked against the SHA-256 Qt publishes beside it. The build is
   `Release` alone, configured with `qt-cmake -G Ninja`: Qt's binaries are
   multi-config, and `qt-configure-module` keeps their generator and

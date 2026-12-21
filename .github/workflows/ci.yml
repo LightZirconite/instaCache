@@ -70,6 +70,12 @@ jobs:
     defaults:
       run:
         shell: pwsh
+    # qttypes links Qt's debug libraries (Qt6Cored.lib and so on) whenever a
+    # profile has debug information, and the Qt WebEngine built with codecs
+    # comes in Release only. Without debug information the tests link the
+    # Release libraries, which use the same C runtime as Rust anyway.
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
 
     steps:
       - uses: actions/checkout@v4
