@@ -157,6 +157,9 @@ jobs:
             taskkill /T /F /PID $p.Id | Out-Null
             Start-Sleep -Seconds 10
             Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value 'finished=false'
+            # taskkill's own exit code says nothing about the build, and the
+            # runner fails a step on the last one it sees.
+            exit 0
           }
 
       - name: Pack the build for the next stage
