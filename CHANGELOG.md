@@ -4,7 +4,10 @@ All notable changes to instaCache are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [2.14.2] - 2026-12-21
+## [2.14.3] - 2026-12-21
+
+The changes meant for 2.14.2, whose tag exists but whose release was never
+published: its Windows test failed on a race after video had passed.
 
 ### Fixed
 - **Videos play in the Windows build.** Every Instagram video showed "Sorry,
@@ -13,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   Windows archive now carries a Qt WebEngine built from Qt's source with
   the H.264 and AAC codecs. Linux was never affected: distributions build
   the engine with them.
+- The uninstaller no longer fails when a process exits while it is closing
+  instaCache.
 
 ### Changed
 - **The Windows build runs the newest engine**: Qt 6.12.1 and Qt
