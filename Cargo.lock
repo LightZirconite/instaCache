@@ -468,7 +468,7 @@ dependencies = [
 
 [[package]]
 name = "instacache"
-version = "2.14.1"
+version = "2.14.2"
 dependencies = [
  "cpp",
  "cpp_build",
